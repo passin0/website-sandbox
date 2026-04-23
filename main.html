@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>復古撥盤測驗與客製票券</title>
+    <style>
+        /* ================= CSS 排版與動畫 ================= */
+        :root {
+            --bg-color: #ba222c;
+            --text-color: #ecf0f1;
+            --primary: #e74c3c;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* 頁面切換容器 */
+        .page {
+            display: none;
+            width: 100%;
+            max-width: 800px;
+            text-align: center;
+            flex-direction: column;
+            align-items: center;
+        }
+        .page.active {
+            display: flex;
+        }
+
+        /* --- 撥盤區域 (第一頁) --- */
+        #question-text {
+            font-size: 24px;
+            margin-bottom: 40px;
+            height: 60px;
+        }
+
+        .dial-container {
+            position: relative;
+            width: 300px;
+            height: 300px;
+            border-radius: 50%;
+            background-color: #ef5112;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5);
+            margin-bottom: 20px;
+        }
+
+        /* 撥盤本體 */
+        .dial-wheel {
+            position: absolute;
+            top: 5%;
+            left: 5%;
+            width: 90%;
+            height: 90%;
+            border-radius: 50%;
+            background: conic-gradient(from 0deg, #95a5a6, #bdc3c7, #95a5a6);
+            border: 5px solid #7f8c8d;
+            box-sizing: border-box;
+            cursor: grab;
+            /* 預設包含回彈動畫，但在拖拽時會用 JS 暫時移除 */
+            transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1); 
+        }
+
+        .dial-wheel:active {
+            cursor: grabbing;
+        }
+
+        /* 模擬撥盤上的指孔 */
+        .hole {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            background-color: var(--bg-color);
+            border-radius: 50%;
+            top: 50%;
+            left: 50%;
+            transform-origin: center;
+            box-shadow: inset 0 3px 6px rgba(0,0,0,0.4);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            color: #fff;
+        }
+
+        /* 擋板 (Stopper) */
+        .stopper {
+            position: absolute;
+            right: -10px;
+            bottom: 40px;
+            width: 60px;
+            height: 20px;
+            background-color: #c0392b;
+            border-radius: 10px;
+            z-index: 10;
+            transform: rotate(-30deg);
+        }
+
+        /* --- 票券區域 (第二頁) --- */
+        #result-ticket {
+            width: 100%;
+            max-width: 700px;
+            border-radius: 10px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+            margin-bottom: 30px;
+        }
+
+        .btn {
+            padding: 10px 20px;
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            text-decoration: none;
+        }
+        .btn:hover {
+            background-color: #c0392b;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="page-dial" class="page active">
+        <h2 id="question-text">載入中...</h2>
+        
+        <div class="dial-container">
+            <div class="stopper"></div>
+            <div class="dial-wheel" id="dial-wheel">
+                </div>
+        </div>
+        <p>請拖曳撥盤旋轉至您想要的數字後放開</p>
+    </div>
+
+    <div id="page-result" class="page">
+        <h2>你的專屬分析結果</h2>
+        <img id="result-ticket" src="" alt="生成的客製票券">
+        
+        <div style="text-align: left; max-width: 600px; margin: 0 auto; line-height: 1.6;">
+            <h3>數據分析</h3>
+            <p>這是您的專屬頁面，根據您剛剛在撥盤上選擇的數據，我們為您生成了上方的實體憑證。上方圖片完全是前端動態合成的 PNG，您可以直接點擊右鍵另存圖片，或長按儲存。</p>
+            <a href="#" class="btn" onclick="location.reload()">重新測驗</a>
+        </div>
+    </div>
+
+    <script>
+        /* ================= JavaScript 核心邏輯 ================= */
+
+        // --- 1. 資料與狀態設定 ---
+        const questions = [
+            "問題 1：你面對挑戰時的直覺反應是？\n(撥動數字選擇強度 0-9)",
+            "問題 2：團隊合作中，你傾向扮演什麼角色？\n(撥動數字選擇偏好 0-9)"
+        ];
+        
+        // 模擬 16 種組合的 Lookup Table (這裡示範 3 種，作為原型參考)
+        const RESULT_MAPPING = {
+            "type_A": { title: "拓荒先鋒", stats: "力量 90 | 敏捷 75", color: "#e74c3c" },
+            "type_B": { title: "智略軍師", stats: "智力 95 | 洞察 85", color: "#3498db" },
+            "type_C": { title: "守護巨盾", stats: "體質 99 | 韌性 90", color: "#2ecc71" }
+        };
+
+        let currentQuestionIdx = 0;
+        let userAnswers = [];
+
+        // --- 2. 撥盤互動邏輯 (物理與事件) ---
+        const wheel = document.getElementById('dial-wheel');
+        const questionText = document.getElementById('question-text');
+        
+        let isDragging = false;
+        let startAngle = 0;
+        let currentRotation = 0;
+        const dialCenter = { x: 0, y: 0 };
+
+        // 初始化指孔 (生成 0 到 9 號洞)
+        function initDial() {
+            questionText.innerText = questions[currentQuestionIdx];
+            wheel.innerHTML = '';
+            for(let i = 0; i <= 9; i++) {
+                const hole = document.createElement('div');
+                hole.className = 'hole';
+                hole.innerText = i;
+                // 數學計算：將洞均勻分佈在圓盤上，每36度一個
+                const angle = i * 36 * (Math.PI / 180); 
+                const radius = 100; // 距離圓心的距離
+                const x = Math.cos(angle) * radius;
+                const y = Math.sin(angle) * radius;
+                hole.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`;
+                wheel.appendChild(hole);
+            }
+        }
+
+        // 計算滑鼠/手指相對於圓心的角度
+        function getAngle(e) {
+            const clientX = e.clientX || e.touches[0].clientX;
+            const clientY = e.clientY || e.touches[0].clientY;
+            return Math.atan2(clientY - dialCenter.y, clientX - dialCenter.x) * (180 / Math.PI);
+        }
+
+        function onStart(e) {
+            const rect = wheel.getBoundingClientRect();
+            dialCenter.x = rect.left + rect.width / 2;
+            dialCenter.y = rect.top + rect.height / 2;
+            
+            isDragging = true;
+            startAngle = getAngle(e) - currentRotation;
+            wheel.style.transition = 'none'; // 拖曳時取消動畫，跟手
+        }
+
+        function onMove(e) {
+            if (!isDragging) return;
+            e.preventDefault(); // 防止手機滾動
+            let angle = getAngle(e) - startAngle;
+            // 允許自由旋轉，不限制方向或角度
+            currentRotation = angle;
+            wheel.style.transform = `rotate(${currentRotation}deg)`;
+        }
+
+        function onEnd() {
+            if (!isDragging) return;
+            isDragging = false;
+            wheel.style.transition = 'transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)'; // 恢復回彈動畫
+            
+            // 根據旋轉角度判定選擇了哪個數字
+            let normalizedAngle = ((currentRotation % 360) + 360) % 360;
+            let selectedNum = Math.floor(normalizedAngle / 36);
+            
+            handleAnswer(selectedNum);
+            
+            // 回彈歸零
+            currentRotation = 0;
+            wheel.style.transform = `rotate(0deg)`;
+        }
+
+        // 綁定滑鼠與觸碰事件
+        wheel.addEventListener('mousedown', onStart);
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onEnd);
+        wheel.addEventListener('touchstart', onStart, {passive: false});
+        document.addEventListener('touchmove', onMove, {passive: false});
+        document.addEventListener('touchend', onEnd);
+
+
+        // --- 3. 流程控制 ---
+        function handleAnswer(value) {
+            userAnswers.push(value);
+            wheel.style.pointerEvents = 'none'; // 暫時鎖定
+            
+            setTimeout(() => {
+                currentQuestionIdx++;
+                if (currentQuestionIdx < questions.length) {
+                    questionText.innerText = questions[currentQuestionIdx];
+                    wheel.style.pointerEvents = 'auto'; // 解鎖
+                } else {
+                    generateFinalTicket();
+                }
+            }, 800); // 等待回彈動畫播完
+        }
+
+        // --- 4. Canvas 客製票券生成 (核心) ---
+        function generateFinalTicket() {
+            // 切換頁面顯示
+            document.getElementById('page-dial').classList.remove('active');
+            document.getElementById('page-result').classList.add('active');
+
+            // 簡單演算法：根據分數總和決定角色 (16種結果的簡化版)
+            const sum = userAnswers.reduce((a, b) => a + b, 0);
+            let resultKey = "type_A";
+            if (sum > 6) resultKey = "type_B";
+            if (sum > 12) resultKey = "type_C";
+            const resultData = RESULT_MAPPING[resultKey];
+
+            // 建立畫布 (設定高解析度)
+            const canvas = document.createElement('canvas');
+            canvas.width = 900;  // 票券寬度
+            canvas.height = 400; // 票券高度
+            const ctx = canvas.getContext('2d');
+
+            // 步驟 A: 繪製靜態底圖 (這裡用程式畫一個復古票券底圖代替外部圖片)
+            ctx.fillStyle = '#fdf6e3'; // 復古紙張色
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // 畫票券的裝飾邊框與虛線
+            ctx.strokeStyle = '#d35400';
+            ctx.lineWidth = 10;
+            ctx.strokeRect(20, 20, canvas.width - 40, canvas.height - 40);
+            
+            ctx.beginPath();
+            ctx.setLineDash([10, 15]);
+            ctx.moveTo(600, 30);
+            ctx.lineTo(600, 370);
+            ctx.stroke();
+            ctx.setLineDash([]); // 恢復實線
+
+            // 左側 2/3 靜態內容
+            ctx.fillStyle = '#2c3e50';
+            ctx.font = 'bold 50px Helvetica';
+            ctx.fillText('NOVA EXPO 2026', 60, 100);
+            ctx.font = '30px Helvetica';
+            ctx.fillText('ENTRY TICKET & ID CARD', 60, 160);
+            
+            ctx.font = '20px Helvetica';
+            ctx.fillStyle = '#7f8c8d';
+            ctx.fillText('DATE: 2026.11.12', 60, 330);
+            ctx.fillText('AUTHORIZATION: GRANTED', 60, 360);
+
+            // 步驟 B: 繪製右側 1/3 客製化內容 (根據測驗結果)
+            const customStartX = 630;
+            
+            // 1. 畫專屬圖示 (這裡用色塊模擬您的圖片)
+            ctx.fillStyle = resultData.color;
+            ctx.beginPath();
+            ctx.arc(customStartX + 120, 140, 80, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 2. 畫專屬標題與數值
+            ctx.fillStyle = '#2c3e50';
+            ctx.textAlign = 'center';
+            ctx.font = 'bold 36px Helvetica';
+            ctx.fillText(resultData.title, customStartX + 120, 280);
+            
+            ctx.font = 'bold 20px Helvetica';
+            ctx.fillStyle = '#c0392b';
+            ctx.fillText(resultData.stats, customStartX + 120, 320);
+
+            // 步驟 C: 輸出為 PNG 並顯示
+            const finalImageSrc = canvas.toDataURL('image/png');
+            document.getElementById('result-ticket').src = finalImageSrc;
+        }
+
+        // 初始化執行
+        initDial();
+
+    </script>
+</body>
+</html>
